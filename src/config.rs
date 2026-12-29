@@ -1,5 +1,6 @@
 use crate::actions;
 use crate::shapes::{self, Point};
+use crate::zones::{self, Layout};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -80,6 +81,9 @@ pub struct Config {
     pub option_bar: Vec<OptionItem>,
     #[serde(default)]
     pub shapes: Vec<ShapeBinding>,
+    /// zone name -> movable box on the pad (0..1). Missing zones use the defaults.
+    #[serde(default)]
+    pub layout: Layout,
 }
 
 impl Default for Config {
@@ -129,7 +133,14 @@ impl Default for Config {
             shape("shape-c", "Letter C", "c", "openUrl", "https://example.com"),
         ];
 
-        Self { version: 1, sensitivity: Sensitivity::default(), zones, option_bar, shapes }
+        Self {
+            version: 1,
+            sensitivity: Sensitivity::default(),
+            zones,
+            option_bar,
+            shapes,
+            layout: zones::default_layout(),
+        }
     }
 }
 
@@ -148,6 +159,16 @@ pub fn validate(cfg: &mut Config) -> Result<(), String> {
     s.seek_per_width_ms = s.seek_per_width_ms.clamp(5_000.0, 600_000.0);
     s.tap_max_px = s.tap_max_px.clamp(4.0, 48.0);
     s.hold_ms = s.hold_ms.clamp(100, 2000);
+
+    // Every zone keeps a valid box inside the pad. Unknown names are dropped.
+    let defaults_layout = zones::default_layout();
+    let mut layout = Layout::new();
+    for (zone, fallback) in defaults_layout {
+        let mut b = cfg.layout.get(&zone).copied().unwrap_or(fallback);
+        b.clamp();
+        layout.insert(zone, b);
+    }
+    cfg.layout = layout;
 
     let defaults = Config::default();
     for (zone, events) in cfg.zones.iter_mut() {
@@ -240,6 +261,7 @@ pub fn merge(defaults: &Config, saved: &Config) -> Config {
     }
     out.option_bar = saved.option_bar.clone();
     out.shapes = saved.shapes.clone();
+    out.layout = saved.layout.clone();
     if validate(&mut out).is_err() {
         // A broken saved file must not block start-up: keep the validated defaults.
         let mut fallback = defaults.clone();
@@ -346,5 +368,35 @@ mod tests {
         // Reset goes back to defaults.
         let reset = store2.reset();
         assert_eq!(reset.shapes[0].action, "mediaPlayPause");
+    }
+
+    #[test]
+    fn layout_is_clamped_merged_and_saved() {
+        let dir = temp_dir("layout");
+        let defaults_path = dir.join("defaults.json");
+        let save_path = dir.join("config.json");
+        fs::write(&defaults_path, serde_json::to_string_pretty(&Config::default()).unwrap()).unwrap();
+        let mut store = ConfigStore::open(&defaults_path, &save_path);
+        let mut cfg = store.config().clone();
+        // Move the volume lane to the left and push another zone far outside the pad.
+        cfg.layout.insert("volume".into(), crate::zones::ZoneBox { x: 0.05, y: 0.2, w: 0.12, h: 0.6 });
+        cfg.layout.insert("bottom".into(), crate::zones::ZoneBox { x: 1.5, y: 1.5, w: 0.0, h: 0.2 });
+        let saved = store.save(cfg).unwrap();
+        let vol = saved.layout.get("volume").unwrap();
+        assert_eq!((vol.x, vol.y, vol.w, vol.h), (0.05, 0.2, 0.12, 0.6));
+        let bottom = saved.layout.get("bottom").unwrap();
+        assert!(bottom.right() <= 1.0 && bottom.bottom() <= 1.0);
+        assert_eq!(bottom.w, crate::zones::MIN_ZONE_SIZE);
+
+        // Reopen from disk: the moved zone is still there, and an old file without
+        // a layout gets the default boxes.
+        let store2 = ConfigStore::open(&defaults_path, &save_path);
+        assert_eq!(store2.config().layout.get("volume").unwrap().x, 0.05);
+        let mut old = saved.clone();
+        old.layout.clear();
+        fs::write(&save_path, serde_json::to_string(&old).unwrap()).unwrap();
+        let store3 = ConfigStore::open(&defaults_path, &save_path);
+        assert_eq!(store3.config().layout.len(), 7);
+        assert_eq!(store3.config().layout.get("volume").unwrap().x, 0.84);
     }
 }

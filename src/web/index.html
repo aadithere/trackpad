@@ -14,15 +14,15 @@
 
     <div id="optbar" class="optbar" role="toolbar" aria-label="Option bar"></div>
 
-    <div class="zone-label zl-left" aria-hidden="true"><span>PREV</span></div>
-    <div class="zone-label zl-right" aria-hidden="true"><span>NEXT</span></div>
-    <div class="zone-label zl-bright" aria-hidden="true"><span>BRIGHTNESS</span><em>drag up / down</em></div>
-    <div class="zone-label zl-volume" aria-hidden="true"><span>VOLUME</span><em>drag up / down · tap mute</em></div>
-    <div class="zone-label zl-bottom" aria-hidden="true"><span>TIMELINE</span><em>drag left / right · tap play / pause</em></div>
+    <div class="zone-label" data-zone="extremeLeft" aria-hidden="true"><span class="zl-name">Previous</span><span class="zl-hint">Tap or swipe</span></div>
+    <div class="zone-label" data-zone="extremeRight" aria-hidden="true"><span class="zl-name">Next</span><span class="zl-hint">Tap or swipe</span></div>
+    <div class="zone-label" data-zone="brightness" aria-hidden="true"><span class="zl-name">Brightness</span><span class="zl-hint">Drag up / down</span></div>
+    <div class="zone-label" data-zone="volume" aria-hidden="true"><span class="zl-name">Volume</span><span class="zl-hint">Drag up / down · tap to mute</span></div>
+    <div class="zone-label" data-zone="bottom" aria-hidden="true"><span class="zl-name">Timeline</span><span class="zl-hint">Drag sideways · tap to play</span></div>
 
     <div id="middleHint" class="middle-hint" aria-hidden="true">
-      <div class="big">HOLD <kbd>Alt</kbd></div>
-      <div class="sub" id="middleSub">Volume, brightness, timeline and your shapes on one pad</div>
+      <div class="big">Hold <kbd id="modKey">Alt</kbd></div>
+      <div class="sub" id="middleSub">Volume, brightness, timeline and shapes on one pad</div>
     </div>
 
     <div id="hud" class="hud">
@@ -37,12 +37,12 @@
       </div>
       <div class="hud-meters">
         <div class="meter" id="meterVolume">
-          <label>VOL</label>
+          <label>Vol</label>
           <div class="meter-bar"><div id="barVol"></div></div>
           <span id="valVol">40%</span>
         </div>
         <div class="meter" id="meterBrightness">
-          <label>BRI</label>
+          <label>Bri</label>
           <div class="meter-bar"><div id="barBri"></div></div>
           <span id="valBri">60%</span>
         </div>
@@ -56,7 +56,9 @@
       <polyline id="strokeLine" points=""></polyline>
     </svg>
 
-    <button id="altChip" class="alt-chip" type="button" title="Click to lock the pad layer">ALT</button>
+    <button id="altChip" class="alt-chip" type="button" title="Click to lock the layer">Alt</button>
+
+    <div id="zoneHandles" class="zone-handles" hidden></div>
   </div>
 </div>
 
@@ -66,27 +68,28 @@
   </button>
   <div class="search" aria-hidden="true">Search</div>
   <div class="tb-apps" aria-hidden="true">
-    <span class="tb-app active">PAD</span>
-    <span class="tb-app">FILES</span>
-    <span class="tb-app">WEB</span>
+    <span class="tb-app active">Pad</span>
+    <span class="tb-app">Files</span>
+    <span class="tb-app">Web</span>
   </div>
   <div class="tb-spacer"></div>
-  <button id="tbAlt" class="tb-alt" type="button" title="Hold Alt on the keyboard, or click here to lock the pad layer">ALT layer</button>
+  <button id="tbAlt" class="tb-alt" type="button" title="Hold Alt on the keyboard, or click here to lock the pad layer">Alt layer</button>
   <div class="tray">
-    <span class="tray-item" id="trayVol" title="Volume">VOL 40%</span>
-    <span class="tray-item" id="trayBri" title="Brightness">BRI 60%</span>
-    <span class="tray-item tray-play" id="trayPlay" title="Playback">PLAY</span>
+    <span class="tray-item" id="trayVol" title="Volume">Vol 40%</span>
+    <span class="tray-item" id="trayBri" title="Brightness">Bri 60%</span>
+    <span class="tray-item tray-play" id="trayPlay" title="Playback">Playing</span>
     <span class="tray-clock" id="trayClock">10:00</span>
   </div>
-  <button id="gearBtn" class="gear" type="button" title="Settings" aria-label="Settings">SET</button>
+  <button id="gearBtn" class="gear" type="button" title="Settings" aria-label="Settings">
+    <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+  </button>
 </div>
 
 <div id="shell" class="shell">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-dot"></span>
       <h1>trackpad</h1>
-      <span class="tag">taskbar control layer</span>
+      <span class="tag">Taskbar control layer</span>
     </div>
     <div class="top-meta">
       <span id="adapterBadge" class="badge">simulator</span>
@@ -97,8 +100,15 @@
   <main class="layout">
     <section class="stage-col">
       <div class="stage-head">
-        <span><kbd>Alt</kbd> shows the layer. In the simulator you can also click <b>ALT layer</b> on the taskbar.</span>
-        <span class="stage-tip">Tip: use a mouse or your laptop trackpad. A quick press is a tap. In the middle, draw a shape; hold still, then drag sideways to seek.</span>
+        <div class="stage-copy">
+          <p id="stageLine">Hold <kbd class="mod-key">Alt</kbd> to show the layer. On the simulator, click <b><span class="mod-key">Alt</span> layer</b> on the taskbar.</p>
+          <p class="stage-tip">A quick press is a tap. In the middle, draw a shape; hold still, then drag sideways to seek.</p>
+        </div>
+        <div class="stage-tools">
+          <span class="tool-tip" id="layoutTip" hidden>Drag a zone to move it. Drag its corner to resize.</span>
+          <button id="resetLayoutBtn" class="btn btn-sm" type="button" hidden>Reset layout</button>
+          <button id="editLayoutBtn" class="btn btn-sm" type="button" aria-pressed="false">Move zones</button>
+        </div>
       </div>
       <div class="stage" id="stage"></div>
     </section>
