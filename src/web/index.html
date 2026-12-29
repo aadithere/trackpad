@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>trackpad</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="mode-app">
+
+<div id="pad-layer" class="pad-layer">
+  <div id="pad" class="pad" aria-label="Trackpad control layer">
+    <svg id="zone-svg" class="zone-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+
+    <div id="optbar" class="optbar" role="toolbar" aria-label="Option bar"></div>
+
+    <div class="zone-label zl-left" aria-hidden="true"><span>PREV</span></div>
+    <div class="zone-label zl-right" aria-hidden="true"><span>NEXT</span></div>
+    <div class="zone-label zl-bright" aria-hidden="true"><span>BRIGHTNESS</span><em>drag up / down</em></div>
+    <div class="zone-label zl-volume" aria-hidden="true"><span>VOLUME</span><em>drag up / down · tap mute</em></div>
+    <div class="zone-label zl-bottom" aria-hidden="true"><span>TIMELINE</span><em>drag left / right · tap play / pause</em></div>
+
+    <div id="middleHint" class="middle-hint" aria-hidden="true">
+      <div class="big">HOLD <kbd>Alt</kbd></div>
+      <div class="sub" id="middleSub">Volume, brightness, timeline and your shapes on one pad</div>
+    </div>
+
+    <div id="hud" class="hud">
+      <div class="hud-track">
+        <div class="hud-title" id="hudTitle">—</div>
+        <div class="hud-artist" id="hudArtist"></div>
+      </div>
+      <div class="hud-time">
+        <span id="hudPos">0:00</span>
+        <div class="hud-progress"><div id="hudProgress"></div></div>
+        <span id="hudDur">0:00</span>
+      </div>
+      <div class="hud-meters">
+        <div class="meter" id="meterVolume">
+          <label>VOL</label>
+          <div class="meter-bar"><div id="barVol"></div></div>
+          <span id="valVol">40%</span>
+        </div>
+        <div class="meter" id="meterBrightness">
+          <label>BRI</label>
+          <div class="meter-bar"><div id="barBri"></div></div>
+          <span id="valBri">60%</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="previewBadge" class="preview-badge" hidden></div>
+    <div id="toast" class="toast" hidden></div>
+
+    <svg id="stroke-svg" class="stroke-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+      <polyline id="strokeLine" points=""></polyline>
+    </svg>
+
+    <button id="altChip" class="alt-chip" type="button" title="Click to lock the pad layer">ALT</button>
+  </div>
+</div>
+
+<div id="taskbar" class="taskbar">
+  <button class="start" id="startBtn" type="button" aria-label="Start">
+    <i></i><i></i><i></i><i></i>
+  </button>
+  <div class="search" aria-hidden="true">Search</div>
+  <div class="tb-apps" aria-hidden="true">
+    <span class="tb-app active">PAD</span>
+    <span class="tb-app">FILES</span>
+    <span class="tb-app">WEB</span>
+  </div>
+  <div class="tb-spacer"></div>
+  <button id="tbAlt" class="tb-alt" type="button" title="Hold Alt on the keyboard, or click here to lock the pad layer">ALT layer</button>
+  <div class="tray">
+    <span class="tray-item" id="trayVol" title="Volume">VOL 40%</span>
+    <span class="tray-item" id="trayBri" title="Brightness">BRI 60%</span>
+    <span class="tray-item tray-play" id="trayPlay" title="Playback">PLAY</span>
+    <span class="tray-clock" id="trayClock">10:00</span>
+  </div>
+  <button id="gearBtn" class="gear" type="button" title="Settings" aria-label="Settings">SET</button>
+</div>
+
+<div id="shell" class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>trackpad</h1>
+      <span class="tag">taskbar control layer</span>
+    </div>
+    <div class="top-meta">
+      <span id="adapterBadge" class="badge">simulator</span>
+      <span id="saveState" class="save-state"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-col">
+      <div class="stage-head">
+        <span><kbd>Alt</kbd> shows the layer. In the simulator you can also click <b>ALT layer</b> on the taskbar.</span>
+        <span class="stage-tip">Tip: use a mouse or your laptop trackpad. A quick press is a tap. In the middle, draw a shape; hold still, then drag sideways to seek.</span>
+      </div>
+      <div class="stage" id="stage"></div>
+    </section>
+
+    <aside class="panel" id="panel">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="panel-body" id="panelBody"></div>
+    </aside>
+  </main>
+</div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
