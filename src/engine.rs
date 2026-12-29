@@ -1,5 +1,5 @@
 //! Gesture engine: turns pointer input on the pad into actions.
-//! All decisions happen here so the simulator and the Windows shell behave the same.
+//! All decisions happen here so the simulator and the desktop shell behave the same.
 
 use crate::actions::{self, BRIGHTNESS_STEP, SEEK_STEP_MS, VOLUME_STEP};
 use crate::adapter::{MediaKey, MediaState, SystemAdapter};
@@ -189,7 +189,11 @@ impl Engine {
         self.cancel_session();
         let nx = clamp01(input.x / input.width);
         let ny = clamp01(input.y / input.height);
-        let zone = zones::zone_at(nx, ny);
+        let zone = zones::zone_at_in(nx, ny, &self.config.layout);
+        if zone == "none" {
+            self.active_zone = None;
+            return;
+        }
         let mode = match zone {
             "topStrip" => Mode::OptionBar,
             "extremeLeft" | "extremeRight" => Mode::Edge,
