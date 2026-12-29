@@ -1,7 +1,10 @@
 //! System actions behind one small adapter.
 //! `SimAdapter` runs everywhere (simulator and tests).
 //! `windows::WindowsAdapter` is the real Windows implementation (PowerShell helper).
+//! `macos::MacAdapter` is the real macOS implementation (osascript and `open`).
+//! Both real adapters only use std::process, so they compile on every platform.
 
+pub mod macos;
 pub mod windows;
 
 use serde::{Deserialize, Serialize};

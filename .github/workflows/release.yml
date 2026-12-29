@@ -1,0 +1,104 @@
+name: Release installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin --bundles dmg
+          - platform: windows-latest
+            args: --bundles nsis
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate app icons
+        shell: bash
+        run: python3 scripts/make_icons.py || python scripts/make_icons.py
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+
+      - name: Build app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop/src-tauri
+          args: ${{ matrix.args }}
+
+      - name: Collect installer
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ matrix.platform }}" = "macos-latest" ]; then
+            cp apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist/
+          else
+            cp apps/desktop/src-tauri/target/release/bundle/nsis/*.exe dist/
+          fi
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List files
+        run: ls -l dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0
+          name: trackpad v0.2.0
+          body: |
+            trackpad 0.2.0, built by GitHub Actions from this repository.
+
+            ## Install
+
+            - **macOS (Apple Silicon and Intel):** open `trackpad_0.2.0_universal.dmg`, then drag `trackpad` into Applications.
+              The app is not signed or notarized. On the first launch, right-click the app and choose **Open**.
+              If macOS still blocks it, run: `xattr -dr com.apple.quarantine /Applications/trackpad.app`
+            - **Windows (x64):** run `trackpad_0.2.0_x64-setup.exe`. It installs for the current user.
+              The installer is not code-signed, so Windows SmartScreen may ask you to confirm.
+
+            ## Changes in 0.2.0
+
+            - **Movable zones:** click **Move zones** in the simulator or settings window, drag a zone to move it and drag its corner to resize it. The layout is saved in the config file and the gesture engine follows it.
+            - **Black and white interface:** one neutral dark ramp, white accent, no color.
+            - **macOS support:** hold **Command** instead of Alt to open the layer. Volume, mute, media and seek use Spotify (when running) or Music. Brightness uses the brightness keys and needs Accessibility permission.
+            - **Installers:** a universal macOS dmg and a Windows NSIS setup exe.
+
+            ## What is tested, and what is not
+
+            Tested on Linux: the gesture engine and config tests pass, the simulator shows the black and white UI, zones move and resize, the layout saves and survives a restart, and gestures follow the moved zones. The release workflow compiles both installers.
+
+            Not tested on real hardware: the signed/unsigned installers were not run on a real Windows or Mac here, the Windows PowerShell helper and the macOS osascript helper were not run there, and the modifier key polling (Alt on Windows, Command on macOS) and the overlay window placement were not tried on those systems.
+          files: dist/*
+          overwrite_files: true
+          fail_on_unmatched_files: true
