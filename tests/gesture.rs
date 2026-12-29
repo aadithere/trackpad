@@ -282,6 +282,33 @@ fn alt_release_cancels_the_session() {
 }
 
 #[test]
+fn moved_zones_follow_the_saved_layout() {
+    use trackpad::config::Config;
+    use trackpad::zones::ZoneBox;
+    let mut config = Config::default();
+    // Move the volume lane to the left side and shrink the middle zone.
+    config.layout.insert("volume".into(), ZoneBox { x: 0.05, y: 0.2, w: 0.12, h: 0.6 });
+    let mut e = Engine::new(config, Box::new(SimAdapter::new()));
+    e.set_alt(true);
+    // The old volume spot is not covered by any zone: a drag there does nothing.
+    let volume = e.media_state().volume;
+    drag(&mut e, (900.0, 400.0), (900.0, 150.0));
+    assert_eq!(e.active_zone, None);
+    assert_eq!(e.media_state().volume, volume);
+    // The middle zone still taps play / pause.
+    let playing = e.media_state().playing;
+    tap(&mut e, 500.0, 300.0);
+    assert_eq!(e.media_state().playing, !playing);
+    // The new volume spot controls volume.
+    e.pointer(&pt("down", 100.0, 300.0));
+    assert_eq!(e.active_zone.as_deref(), Some("volume"));
+    e.pointer(&pt("move", 100.0, 150.0)); // 25% of height up adds 25
+    assert_eq!(e.preview.as_ref().unwrap().kind, "volume");
+    e.pointer(&pt("up", 100.0, 150.0));
+    assert_eq!(e.media_state().volume, 65.0);
+}
+
+#[test]
 fn custom_shape_bindings_are_recognised() {
     use trackpad::config::ShapeBinding;
     use trackpad::shapes::Point;

@@ -22,12 +22,24 @@ const INDEX_HTML: &str = include_str!("web/index.html");
 const APP_JS: &str = include_str!("web/app.js");
 const STYLES_CSS: &str = include_str!("web/styles.css");
 
+/// Label of the key that opens the layer, shown in the UI.
+/// Windows and Linux use Alt, macOS uses Command.
+pub fn modifier_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Alt"
+    }
+}
+
 impl App {
     /// Full state for the UI: alt layer, active zone, live preview, values and messages.
     pub fn snapshot(&mut self) -> Value {
         let st = self.engine.adapter.state();
         json!({
             "alt": self.engine.alt,
+            "platform": std::env::consts::OS,
+            "modifier": modifier_label(),
             "zone": self.engine.active_zone,
             "pointerSeq": self.engine.pointer_seq(),
             "preview": self.engine.preview,
