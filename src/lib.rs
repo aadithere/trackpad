@@ -1,5 +1,5 @@
 //! Shared logic for the trackpad app.
-//! The simulator binary and the Windows desktop shell use the same modules.
+//! The simulator binary and the desktop shell use the same modules.
 
 pub mod actions;
 pub mod adapter;

@@ -1,7 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Base permissions for the trackpad windows",
+  "description": "Base permissions for the trackpad windows, loaded from the local server",
   "windows": ["*"],
+  "remote": {
+    "urls": ["http://localhost:8765/*"]
+  },
   "permissions": ["core:default"]
 }
