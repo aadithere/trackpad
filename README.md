@@ -31,7 +31,7 @@ Get the installers from the [latest release](https://github.com/aadithere/trackp
   to confirm.
 
 The installers are built by GitHub Actions (`.github/workflows/release.yml`)
-on `macos-latest` and `windows-latest`. Start a new build from **Actions →
+on `macos-15-intel` and `windows-latest`. Start a new build from **Actions →
 Release installers → Run workflow**.
 
 ## Project layout
