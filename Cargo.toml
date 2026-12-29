@@ -1,0 +1,22 @@
+[package]
+name = "trackpad"
+version = "0.1.0"
+edition = "2021"
+description = "Turns the Windows taskbar into a control toolbar. Hold Alt to open a trackpad layer for volume, brightness, media, timeline and custom shapes."
+default-run = "trackpad-sim"
+
+[lib]
+name = "trackpad"
+path = "src/lib.rs"
+
+[[bin]]
+name = "trackpad-sim"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+
+[profile.release]
+opt-level = 2
