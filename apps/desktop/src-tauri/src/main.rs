@@ -15,6 +15,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(any(windows, target_os = "macos")))]
 use trackpad::adapter::SimAdapter;
 use trackpad::config::ConfigStore;
 use trackpad::engine::Engine;
@@ -72,6 +73,7 @@ fn main() {
 
             let engine = Engine::new(config, adapter);
             let state = Arc::new(Mutex::new(App { store, engine, config_rev: 1 }));
+            app.manage(state.clone());
             let port = server::spawn(state, 8765)?;
             app.manage(Port(port));
 
@@ -152,8 +154,7 @@ fn main() {
 /// True while either Alt key is held down on Windows, checked without consuming the key.
 #[cfg(windows)]
 fn modifier_key_down() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetAsyncKeyState;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU};
     // The high bit of the result is set when the key is down.
     unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 }
 }
