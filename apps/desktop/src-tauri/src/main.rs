@@ -1,13 +1,13 @@
-//! Windows desktop shell for trackpad.
+//! Desktop shell for trackpad (Windows and macOS).
 //!
-//! Starts the same local server as the simulator, but with the real Windows
+//! Starts the same local server as the simulator, but with the real system
 //! adapter, then opens three webview windows:
-//!   - toolbar: docked over the taskbar at the bottom of the screen
-//!   - overlay: transparent, always on top; shown only while Alt is held
+//!   - toolbar: docked over the taskbar (Windows) or the bottom edge (macOS)
+//!   - overlay: transparent, always on top; shown only while the modifier key is held
 //!   - settings: full app UI with the pad and the settings panel
 //!
-//! The Alt state comes from a small polling loop on GetAsyncKeyState(VK_MENU),
-//! so holding Alt anywhere in Windows opens the pad layer over the desktop.
+//! The modifier key is Alt on Windows and Command on macOS. A small polling loop
+//! reads the key without consuming it, so holding it anywhere opens the pad layer.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,7 +21,7 @@ use trackpad::engine::Engine;
 use trackpad::server::{self, App};
 
 const DEFAULT_CONFIG: &str = include_str!("../../../../config/trackpad.config.json");
-const TOOLBAR_HEIGHT: f64 = 46.0;
+const TOOLBAR_HEIGHT: f64 = 48.0;
 
 struct Port(u16);
 
@@ -60,11 +60,14 @@ fn main() {
             let store = ConfigStore::open(&defaults_path, &save_path);
             let config = store.config().clone();
 
-            // 2. Real Windows system actions behind the shared adapter.
+            // 2. Real system actions behind the shared adapter.
             #[cfg(windows)]
             let adapter: Box<dyn trackpad::adapter::SystemAdapter> =
                 Box::new(trackpad::adapter::windows::WindowsAdapter::new());
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
+            let adapter: Box<dyn trackpad::adapter::SystemAdapter> =
+                Box::new(trackpad::adapter::macos::MacAdapter::new());
+            #[cfg(not(any(windows, target_os = "macos")))]
             let adapter: Box<dyn trackpad::adapter::SystemAdapter> = Box::new(SimAdapter::new());
 
             let engine = Engine::new(config, adapter);
@@ -82,7 +85,7 @@ fn main() {
             let width = phys_w / scale;
             let height = phys_h / scale;
 
-            // 4. Toolbar window docked at the bottom edge, over the taskbar.
+            // 4. Toolbar window docked at the bottom edge.
             let toolbar_url = format!("http://localhost:{port}/?mode=toolbar");
             WebviewWindowBuilder::new(app, "toolbar", WebviewUrl::External(toolbar_url.parse()?))
                 .title("trackpad toolbar")
@@ -96,7 +99,7 @@ fn main() {
                 .skip_taskbar(false)
                 .build()?;
 
-            // 5. Overlay window: transparent Alt layer above the toolbar strip.
+            // 5. Overlay window: transparent layer above the toolbar strip.
             let overlay_url = format!("http://localhost:{port}/?mode=overlay");
             let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::External(overlay_url.parse()?))
                 .title("trackpad layer")
@@ -112,14 +115,15 @@ fn main() {
                 .build()?;
             let _ = overlay.set_ignore_cursor_events(true);
 
-            // 6. Alt polling: show the overlay while Alt is held anywhere in Windows.
+            // 6. Modifier polling: show the overlay while Alt (Windows) or
+            //    Command (macOS) is held anywhere.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut was_down = false;
                 let shared = handle.state::<Arc<Mutex<App>>>();
                 let app_state: Arc<Mutex<App>> = shared.inner().clone();
                 loop {
-                    let down = alt_is_down();
+                    let down = modifier_key_down();
                     if down != was_down {
                         was_down = down;
                         if let Ok(mut guard) = app_state.lock() {
@@ -145,16 +149,27 @@ fn main() {
         .expect("error while running trackpad");
 }
 
-/// True while either Alt key is held down, checked without consuming the key.
+/// True while either Alt key is held down on Windows, checked without consuming the key.
 #[cfg(windows)]
-fn alt_is_down() -> bool {
+fn modifier_key_down() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU;
     use windows_sys::Win32::UI::WindowsAndMessaging::GetAsyncKeyState;
     // The high bit of the result is set when the key is down.
     unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 }
 }
 
-#[cfg(not(windows))]
-fn alt_is_down() -> bool {
+/// True while either Command key is held down on macOS, checked without consuming the key.
+#[cfg(target_os = "macos")]
+fn modifier_key_down() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    }
+    // 1 = kCGEventSourceStateHIDSystemState. 54 = right Command, 55 = left Command.
+    unsafe { CGEventSourceKeyState(1, 55) || CGEventSourceKeyState(1, 54) }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn modifier_key_down() -> bool {
     false
 }
