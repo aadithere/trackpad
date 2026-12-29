@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "sensitivity": {
+    "volumePerHeight": 100,
+    "brightnessPerHeight": 100,
+    "seekPerWidthMs": 60000,
+    "tapMaxPx": 14,
+    "holdMs": 350
+  },
+  "zones": {
+    "middle": {
+      "tap": "mediaPlayPause",
+      "dragHorizontal": "scrub",
+      "shape": "shape"
+    },
+    "topStrip": {
+      "tap": "optionBar"
+    },
+    "extremeLeft": {
+      "tap": "mediaPrevious",
+      "swipeUp": "mediaPrevious",
+      "swipeDown": "seekBackward"
+    },
+    "extremeRight": {
+      "tap": "mediaNext",
+      "swipeUp": "mediaNext",
+      "swipeDown": "seekForward"
+    },
+    "volume": {
+      "dragUp": "volumeUp",
+      "dragDown": "volumeDown",
+      "tap": "toggleMute"
+    },
+    "brightness": {
+      "dragUp": "brightnessUp",
+      "dragDown": "brightnessDown",
+      "tap": "brightnessUp"
+    },
+    "bottom": {
+      "drag": "scrub",
+      "tap": "mediaPlayPause"
+    }
+  },
+  "optionBar": [
+    { "id": "opt-mute", "label": "Mute", "icon": "MUTE", "action": "toggleMute", "param": "" },
+    { "id": "opt-play", "label": "Play / Pause", "icon": "PLAY", "action": "mediaPlayPause", "param": "" },
+    { "id": "opt-prev", "label": "Previous", "icon": "PREV", "action": "mediaPrevious", "param": "" },
+    { "id": "opt-next", "label": "Next", "icon": "NEXT", "action": "mediaNext", "param": "" },
+    { "id": "opt-url", "label": "Open URL", "icon": "URL", "action": "openUrl", "param": "https://example.com" },
+    { "id": "opt-app", "label": "Open App", "icon": "APP", "action": "openApp", "param": "notepad.exe" }
+  ],
+  "shapes": [
+    { "id": "shape-circle", "name": "Circle", "template": "circle", "points": null, "action": "mediaPlayPause", "param": "", "enabled": true },
+    { "id": "shape-square", "name": "Square", "template": "square", "points": null, "action": "toggleMute", "param": "", "enabled": true },
+    { "id": "shape-triangle", "name": "Triangle", "template": "triangle", "points": null, "action": "mediaNext", "param": "", "enabled": true },
+    { "id": "shape-vline", "name": "Line up / down", "template": "vline", "points": null, "action": "volumeUp", "param": "", "enabled": true },
+    { "id": "shape-hline", "name": "Line left / right", "template": "hline", "points": null, "action": "seekForward", "param": "", "enabled": true },
+    { "id": "shape-check", "name": "Check mark", "template": "check", "points": null, "action": "mediaPrevious", "param": "", "enabled": true },
+    { "id": "shape-zigzag", "name": "Zigzag", "template": "zigzag", "points": null, "action": "brightnessUp", "param": "", "enabled": true },
+    { "id": "shape-c", "name": "Letter C", "template": "c", "points": null, "action": "openUrl", "param": "https://example.com", "enabled": true }
+  ]
+}
