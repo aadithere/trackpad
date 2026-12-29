@@ -6,17 +6,29 @@ const MODE = new URLSearchParams(location.search).get('mode') || 'app';
 // One id per window so pointer sequence numbers are scoped to this window.
 const CLIENT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-// Mirror of the pad geometry in src/zones.rs (used for drawing only).
-const ZONES = {
-  topStrip: [0, 0, 1, 0.16],
-  extremeLeft: [0, 0.16, 0.035, 0.84],
-  extremeRight: [0.965, 0.16, 0.035, 0.84],
-  bottom: [0.035, 0.84, 0.93, 0.16],
-  brightness: [0.70, 0.16, 0.14, 0.68],
-  volume: [0.84, 0.16, 0.125, 0.68],
-  middle: [0.035, 0.16, 0.665, 0.68],
+// Default zone layout, same as src/zones.rs. The saved layout lives in the config
+// file and replaces these boxes, so every zone can be moved and resized.
+const ZONE_ORDER = ['topStrip', 'extremeLeft', 'extremeRight', 'bottom', 'volume', 'brightness', 'middle'];
+const DEFAULT_LAYOUT = {
+  topStrip: { x: 0, y: 0, w: 1, h: 0.16 },
+  extremeLeft: { x: 0, y: 0.16, w: 0.035, h: 0.84 },
+  extremeRight: { x: 0.965, y: 0.16, w: 0.035, h: 0.84 },
+  bottom: { x: 0.035, y: 0.84, w: 0.93, h: 0.16 },
+  brightness: { x: 0.70, y: 0.16, w: 0.14, h: 0.68 },
+  volume: { x: 0.84, y: 0.16, w: 0.125, h: 0.68 },
+  middle: { x: 0.035, y: 0.16, w: 0.665, h: 0.68 },
+};
+const ZONE_NAMES = {
+  topStrip: 'Option bar',
+  extremeLeft: 'Previous',
+  extremeRight: 'Next',
+  bottom: 'Timeline',
+  brightness: 'Brightness',
+  volume: 'Volume',
+  middle: 'Middle',
 };
 const ZONE_KIND = { topStrip: 'bar', extremeLeft: 'edge', extremeRight: 'edge', bottom: 'timeline', brightness: 'lane', volume: 'lane', middle: 'pad' };
+const MIN_ZONE = 0.03;
 
 const EVENT_LABELS = {
   tap: 'Tap / click',
@@ -29,15 +41,19 @@ const EVENT_LABELS = {
   shape: 'Shape drawn',
 };
 const ZONE_INFO = {
-  middle: ['Middle', 'Draw a shape, tap to play / pause, or hold still then drag sideways to seek.'],
-  topStrip: ['Top strip · option bar', 'Quick actions. Pick them in the Option bar tab.'],
-  extremeLeft: ['Extreme left', 'Previous track (reverse). Swipe down on the edge to seek back.'],
-  extremeRight: ['Extreme right', 'Skip to the next track. Swipe down on the edge to seek forward.'],
-  volume: ['Right side · outer lane', 'Drag up or down for volume. Tap to mute.'],
-  brightness: ['Right side · inner lane', 'Drag up or down for brightness.'],
-  bottom: ['Bottom edge · timeline', 'Drag left or right to scrub. Tap to play or pause.'],
+  middle: ['Middle', 'Draw a shape, tap to play or pause, or hold still then drag sideways to seek'],
+  topStrip: ['Top strip (option bar)', 'Quick actions. Choose them in the Option bar tab'],
+  extremeLeft: ['Left edge', 'Previous track. Swipe down to seek back 10 s'],
+  extremeRight: ['Right edge', 'Next track. Swipe down to seek forward 10 s'],
+  volume: ['Volume lane', 'Drag up or down. Tap to mute'],
+  brightness: ['Brightness lane', 'Drag up or down'],
+  bottom: ['Timeline', 'Drag sideways to scrub. Tap to play or pause'],
 };
-const SPECIAL_LABELS = { scrub: 'Timeline scrub (continuous)', shape: 'Recognise drawn shape', optionBar: 'Option bar buttons' };
+const SPECIAL_LABELS = { scrub: 'Timeline scrub (continuous)', shape: 'Recognise drawn shape', optionBar: 'Option bar' };
+const TEMPLATE_LABELS = {
+  circle: 'Circle', square: 'Square', triangle: 'Triangle', vline: 'Vertical line',
+  hline: 'Horizontal line', check: 'Check mark', zigzag: 'Zigzag', c: 'Letter C',
+};
 
 const TEMPLATE_POINTS = {
   circle: Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * Math.PI * 2; return { x: Math.cos(a) * 0.5, y: Math.sin(a) * 0.5 }; }),
@@ -60,10 +76,17 @@ const middleSub = $('middleSub');
 const previewBadge = $('previewBadge');
 const toast = $('toast');
 const strokeLine = $('strokeLine');
+const zoneHandles = $('zoneHandles');
+const editLayoutBtn = $('editLayoutBtn');
+const resetLayoutBtn = $('resetLayoutBtn');
+const layoutTip = $('layoutTip');
 
 let state = null;
 let configData = null; // { config, catalogue, zones, templates, configRev, configPath }
 let activeTab = 'zones';
+let zoneLayout = null;
+let layoutEditing = false;
+let modifier = 'Alt';
 let pointerDepth = 0;
 let pollBusy = false;
 let activePointer = null;
@@ -99,9 +122,26 @@ function esc(value) {
 function shortPath(path) {
   if (!path) return '';
   const parts = String(path).split(/[\\/]/);
-  const file = parts.pop();
-  const dir = parts.pop() || '';
-  return `${dir}${dir ? '/' : ''}${file}`;
+  return parts.pop() || '';
+}
+
+const ICONS = {
+  up: '<path d="m18 15-6-6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+};
+
+function icon(name, size = 14) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+function setModifier(m) {
+  modifier = m || 'Alt';
+  document.querySelectorAll('.mod-key').forEach((el) => { el.textContent = modifier; });
+  const key = $('modKey');
+  if (key) key.textContent = modifier;
+  $('tbAlt').title = `Hold ${modifier} on the keyboard, or click here to lock the pad layer`;
+  $('altChip').title = 'Click to lock the layer';
 }
 
 async function api(path, options = {}) {
@@ -141,25 +181,226 @@ function layout() {
   }
 }
 
-// -------------------------------------------------------------- zone svg
+// -------------------------------------------------------------- zone map
+
+function clampBox(b) {
+  const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  const round = (v) => Math.round(v * 1000) / 1000;
+  const w = Math.min(1, Math.max(MIN_ZONE, num(b?.w, MIN_ZONE)));
+  const h = Math.min(1, Math.max(MIN_ZONE, num(b?.h, MIN_ZONE)));
+  const x = Math.min(1 - w, Math.max(0, num(b?.x, 0)));
+  const y = Math.min(1 - h, Math.max(0, num(b?.y, 0)));
+  return { x: round(x), y: round(y), w: round(w), h: round(h) };
+}
+
+function normaliseLayout(raw) {
+  const out = {};
+  for (const zone of ZONE_ORDER) out[zone] = clampBox(raw && raw[zone] ? raw[zone] : DEFAULT_LAYOUT[zone]);
+  return out;
+}
+
+function zoneBox(zone) {
+  return (zoneLayout && zoneLayout[zone]) || DEFAULT_LAYOUT[zone];
+}
 
 function buildZones() {
   const svg = $('zone-svg');
   const ns = 'http://www.w3.org/2000/svg';
-  // Paint order: middle first, then the strips, so the strips sit on top.
-  const order = ['middle', 'topStrip', 'bottom', 'brightness', 'volume', 'extremeLeft', 'extremeRight'];
-  for (const zone of order) {
-    const [x, y, w, h] = ZONES[zone];
+  svg.innerHTML = '';
+  for (const zone of ZONE_ORDER) {
+    const b = zoneBox(zone);
     const rect = document.createElementNS(ns, 'rect');
-    rect.setAttribute('x', x);
-    rect.setAttribute('y', y);
-    rect.setAttribute('width', w);
-    rect.setAttribute('height', h);
+    rect.setAttribute('x', b.x);
+    rect.setAttribute('y', b.y);
+    rect.setAttribute('width', b.w);
+    rect.setAttribute('height', b.h);
     rect.setAttribute('class', 'zone-rect');
     rect.setAttribute('data-zone', zone);
-    rect.setAttribute('data-kind', ZONE_KIND[zone]);
+    rect.setAttribute('data-kind', ZONE_KIND[zone] || 'pad');
     svg.appendChild(rect);
   }
+  // Scale ticks along the two lanes and the timeline. They move with the zones.
+  const tick = (x1, y1, x2, y2) => {
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', x1);
+    line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2);
+    line.setAttribute('y2', y2);
+    line.setAttribute('class', 'zone-tick');
+    svg.appendChild(line);
+  };
+  for (const zone of ['volume', 'brightness']) {
+    const b = zoneBox(zone);
+    for (const f of [0.25, 0.5, 0.75]) {
+      const y = b.y + b.h * f;
+      tick(b.x + b.w * 0.3, y, b.x + b.w * 0.7, y);
+    }
+  }
+  const bot = zoneBox('bottom');
+  for (const f of [0.25, 0.5, 0.75]) {
+    const x = bot.x + bot.w * f;
+    tick(x, bot.y + bot.h * 0.32, x, bot.y + bot.h * 0.68);
+  }
+}
+
+function placeOverlays() {
+  const m = zoneBox('middle');
+  middleHint.style.left = `${m.x * 100}%`;
+  middleHint.style.top = `${m.y * 100}%`;
+  middleHint.style.width = `${m.w * 100}%`;
+  middleHint.style.height = `${m.h * 100}%`;
+  const hud = $('hud');
+  hud.style.left = `calc(${m.x * 100}% + 20px)`;
+  hud.style.top = `calc(${m.y * 100}% + 20px)`;
+  const top = zoneBox('topStrip');
+  optbar.style.left = `${top.x * 100}%`;
+  optbar.style.top = `${top.y * 100}%`;
+  optbar.style.width = `${top.w * 100}%`;
+  optbar.style.height = `${top.h * 100}%`;
+  for (const zone of ZONE_ORDER) {
+    const el = document.querySelector(`.zone-label[data-zone="${zone}"]`);
+    if (!el) continue;
+    const b = zoneBox(zone);
+    const narrow = b.w < 0.075;
+    let left = b.x * 100;
+    let width = b.w * 100;
+    if (narrow) {
+      // Thin edge zones get a wider label box, kept inside the pad so words fit.
+      width = 9;
+      left = Math.max(0.5, Math.min(100 - width - 0.5, (b.x + b.w / 2) * 100 - width / 2));
+    }
+    el.style.left = `${left}%`;
+    el.style.top = `${b.y * 100}%`;
+    el.style.width = `${width}%`;
+    el.style.height = `${b.h * 100}%`;
+    el.classList.toggle('narrow', narrow);
+    el.classList.toggle('short', b.h < 0.09);
+  }
+}
+
+function applyLayout() {
+  if (!zoneLayout) zoneLayout = normaliseLayout(null);
+  buildZones();
+  placeOverlays();
+  if (state) applyState(state);
+}
+
+function syncLayout() {
+  zoneLayout = normaliseLayout(configData?.config?.layout);
+  applyLayout();
+  if (layoutEditing) renderHandles();
+}
+
+// ------------------------------------------------------------ layout edit
+
+function renderHandles() {
+  if (!zoneHandles) return;
+  zoneHandles.innerHTML = '';
+  if (!layoutEditing) return;
+  for (const zone of ZONE_ORDER) {
+    const b = zoneBox(zone);
+    const h = document.createElement('div');
+    h.className = 'zone-handle';
+    h.classList.toggle('narrow', b.w < 0.055);
+    h.classList.toggle('at-left', b.w < 0.055 && b.x < 0.01);
+    h.classList.toggle('at-right', b.w < 0.055 && b.x + b.w > 0.99);
+    h.dataset.zone = zone;
+    h.style.left = `${b.x * 100}%`;
+    h.style.top = `${b.y * 100}%`;
+    h.style.width = `${b.w * 100}%`;
+    h.style.height = `${b.h * 100}%`;
+    h.innerHTML = `<span class="zh-name">${esc(ZONE_NAMES[zone] || zone)}</span><button class="zh-resize" type="button" aria-label="Resize ${esc(ZONE_NAMES[zone] || zone)}"></button>`;
+    zoneHandles.appendChild(h);
+  }
+}
+
+function setLayoutEditing(on) {
+  layoutEditing = !!on;
+  pad.classList.toggle('edit', layoutEditing);
+  zoneHandles.hidden = !layoutEditing;
+  editLayoutBtn.textContent = layoutEditing ? 'Done' : 'Move zones';
+  editLayoutBtn.setAttribute('aria-pressed', String(layoutEditing));
+  resetLayoutBtn.hidden = !layoutEditing;
+  layoutTip.hidden = !layoutEditing;
+  if (layoutEditing) {
+    if (state?.alt) setAlt(false);
+    renderHandles();
+  } else {
+    zoneHandles.innerHTML = '';
+  }
+}
+
+function bindLayoutEditor() {
+  let drag = null;
+  zoneHandles.addEventListener('pointerdown', (e) => {
+    if (!layoutEditing) return;
+    const handle = e.target.closest('.zone-handle');
+    if (!handle) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const zone = handle.dataset.zone;
+    const r = pad.getBoundingClientRect();
+    drag = {
+      zone,
+      handle,
+      mode: e.target.closest('.zh-resize') ? 'resize' : 'move',
+      startX: (e.clientX - r.left) / r.width,
+      startY: (e.clientY - r.top) / r.height,
+      box: { ...zoneBox(zone) },
+    };
+    handle.classList.add('dragging');
+    try { handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+  zoneHandles.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const r = pad.getBoundingClientRect();
+    const dx = (e.clientX - r.left) / r.width - drag.startX;
+    const dy = (e.clientY - r.top) / r.height - drag.startY;
+    const b = { ...drag.box };
+    const snap = 0.012;
+    if (drag.mode === 'move') {
+      b.x = Math.min(1 - b.w, Math.max(0, b.x + dx));
+      b.y = Math.min(1 - b.h, Math.max(0, b.y + dy));
+      if (b.x < snap) b.x = 0;
+      if (b.x + b.w > 1 - snap) b.x = 1 - b.w;
+      if (b.y < snap) b.y = 0;
+      if (b.y + b.h > 1 - snap) b.y = 1 - b.h;
+    } else {
+      b.w = Math.min(1 - b.x, Math.max(MIN_ZONE, b.w + dx));
+      b.h = Math.min(1 - b.y, Math.max(MIN_ZONE, b.h + dy));
+      if (b.x + b.w > 1 - snap) b.w = 1 - b.x;
+      if (b.y + b.h > 1 - snap) b.h = 1 - b.y;
+    }
+    drag.box = clampBox(b);
+    zoneLayout[drag.zone] = drag.box;
+    drag.handle.style.left = `${drag.box.x * 100}%`;
+    drag.handle.style.top = `${drag.box.y * 100}%`;
+    drag.handle.style.width = `${drag.box.w * 100}%`;
+    drag.handle.style.height = `${drag.box.h * 100}%`;
+    applyLayout();
+  });
+  const end = (e) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.handle.classList.remove('dragging');
+    try { d.handle.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    configData.config.layout = { ...zoneLayout };
+    queueSave();
+    renderHandles();
+    applyLayout();
+  };
+  zoneHandles.addEventListener('pointerup', end);
+  zoneHandles.addEventListener('pointercancel', end);
+
+  editLayoutBtn.addEventListener('click', () => setLayoutEditing(!layoutEditing));
+  resetLayoutBtn.addEventListener('click', () => {
+    zoneLayout = normaliseLayout(DEFAULT_LAYOUT);
+    configData.config.layout = { ...zoneLayout };
+    applyLayout();
+    renderHandles();
+    queueSave();
+  });
 }
 
 // ---------------------------------------------------------------- state
@@ -191,22 +432,23 @@ function applyState(s) {
   if (ps < lastPointerSeqApplied) return;
   lastPointerSeqApplied = ps;
   state = s;
+  if (s.modifier && s.modifier !== modifier) setModifier(s.modifier);
   const alt = !!s.alt;
   pad.classList.toggle('alt', alt);
   pad.dataset.zone = s.zone || '';
-  document.body.classList.toggle('alt-on', alt);
 
   // Zone highlight
   document.querySelectorAll('.zone-rect').forEach((r) => {
-    const on = r.dataset.zone === s.zone;
-    r.classList.toggle('active', on);
-    if (on) r.setAttribute('data-drift', s.preview?.kind === 'shape' ? 'shape' : '');
+    r.classList.toggle('active', r.dataset.zone === s.zone);
+  });
+  document.querySelectorAll('.zone-label').forEach((l) => {
+    l.classList.toggle('active', l.dataset.zone === s.zone);
   });
 
   // Middle hint
   middleSub.textContent = alt
-    ? 'Draw a saved shape · tap = play / pause · hold, then drag sideways = seek'
-    : 'Volume, brightness, timeline and your shapes on one pad';
+    ? 'Draw a saved shape, tap to play or pause, or hold then drag sideways to seek'
+    : 'Volume, brightness, timeline and shapes on one pad';
 
   // Track values (preview overrides live values while dragging)
   const t = s.track || {};
@@ -220,10 +462,10 @@ function applyState(s) {
   $('hudArtist').textContent = t.artist || (s.simulated ? 'simulator' : 'Use the media keys to start playback');
   $('hudPos').textContent = fmtTime(posShown);
   $('hudDur').textContent = fmtTime(t.durationMs);
-  $('hudProgress').style.width = `${Math.min(100, Math.max(0, (posShown / dur) * 100))}%`;
-  $('barVol').style.width = `${Math.min(100, Math.max(0, volShown || 0))}%`;
-  $('barBri').style.width = `${Math.min(100, Math.max(0, briShown || 0))}%`;
-  $('valVol').textContent = t.muted && !(pv && pv.kind === 'volume') ? 'MUTE' : `${Math.round(volShown || 0)}%`;
+  $('hudProgress').style.transform = `scaleX(${Math.min(1, Math.max(0, posShown / dur))})`;
+  $('barVol').style.transform = `scaleX(${Math.min(1, Math.max(0, (volShown || 0) / 100))})`;
+  $('barBri').style.transform = `scaleX(${Math.min(1, Math.max(0, (briShown || 0) / 100))})`;
+  $('valVol').textContent = t.muted && !(pv && pv.kind === 'volume') ? 'Muted' : `${Math.round(volShown || 0)}%`;
   $('valBri').textContent = `${Math.round(briShown || 0)}%`;
   $('meterVolume').classList.toggle('preview', pv?.kind === 'volume');
   $('meterBrightness').classList.toggle('preview', pv?.kind === 'brightness');
@@ -249,19 +491,18 @@ function applyState(s) {
   if (s.lastAction && s.lastAction.seq !== lastActionSeq) lastActionSeq = s.lastAction.seq;
 
   // Taskbar
-  $('trayVol').textContent = t.muted ? 'VOL MUTE' : `VOL ${Math.round(t.volume || 0)}%`;
+  $('trayVol').textContent = t.muted ? 'Vol muted' : `Vol ${Math.round(t.volume || 0)}%`;
   $('trayVol').classList.toggle('warn', !!t.muted);
-  $('trayBri').textContent = `BRI ${Math.round(t.brightness || 0)}%`;
-  $('trayPlay').textContent = t.playing ? 'PLAY' : 'PAUSE';
+  $('trayBri').textContent = `Bri ${Math.round(t.brightness || 0)}%`;
+  $('trayPlay').textContent = t.playing ? 'Playing' : 'Paused';
   $('trayPlay').classList.toggle('paused', !t.playing);
-  const tbAlt = $('tbAlt');
-  tbAlt.classList.toggle('on', alt);
-  tbAlt.textContent = alt ? 'ALT LAYER ON' : 'ALT layer';
-  $('altChip').classList.toggle('on', alt);
+  $('tbAlt').classList.toggle('on', alt);
+  $('tbAlt').textContent = alt ? `${modifier} layer on` : `${modifier} layer`;
+  $('altChip').textContent = modifier;
 
-  // Badge
+  // Quiet adapter label (simulator, windows, macos)
   const badge = $('adapterBadge');
-  badge.textContent = s.simulated ? 'simulator' : 'windows';
+  badge.textContent = s.adapter || (s.simulated ? 'simulator' : 'system');
   badge.title = s.configPath || '';
 }
 
@@ -288,10 +529,14 @@ function toggleAlt() {
   setAlt(!(state && state.alt));
 }
 
+function isModKey(e) {
+  if (modifier === '⌘') return e.key === 'Meta' || e.key === 'OS';
+  return e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight';
+}
+
 function bindKeys() {
-  const isAlt = (e) => e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight';
   window.addEventListener('keydown', (e) => {
-    if (isAlt(e)) {
+    if (isModKey(e)) {
       if (e.getModifierState && e.getModifierState('AltGraph')) return;
       e.preventDefault();
       if (!e.repeat) setAlt(true);
@@ -300,7 +545,7 @@ function bindKeys() {
     }
   }, true);
   window.addEventListener('keyup', (e) => {
-    if (isAlt(e)) {
+    if (isModKey(e)) {
       e.preventDefault();
       setAlt(false);
     }
@@ -351,7 +596,7 @@ async function drainMoves() {
 
 function bindPad() {
   pad.addEventListener('pointerdown', (e) => {
-    if (!state?.alt) return;
+    if (!state?.alt || layoutEditing) return;
     if (e.target.closest('button')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
@@ -416,14 +661,15 @@ function renderOptbar() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'opt-btn';
-    btn.title = `${item.label} — ${actionLabel(item.action)}${item.param ? ` (${item.param})` : ''}`;
+    btn.title = `${item.label} · ${actionLabel(item.action)}${item.param ? ` (${item.param})` : ''}`;
     btn.dataset.action = item.action;
     btn.innerHTML = `<span class="ic">${esc(item.icon || actionIcon(item.action))}</span><span class="lb">${esc(item.label)}</span>`;
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       btn.blur();
+      if (layoutEditing) return;
       if (!state?.alt) {
-        showToast('Hold Alt first, then pick an option.');
+        showToast(`Hold ${modifier} first, then pick an option.`);
         return;
       }
       try {
@@ -441,6 +687,7 @@ function renderOptbar() {
 
 async function loadConfig() {
   configData = await api('/api/config');
+  syncLayout();
   renderOptbar();
   renderTabs();
   renderPanel();
@@ -451,7 +698,7 @@ function setSaveState(text, isError = false) {
   const el = $('saveState');
   if (!el) return;
   el.textContent = text || '';
-  el.style.color = isError ? 'var(--bad)' : '';
+  el.classList.toggle('err', !!isError);
 }
 
 function queueSave() {
@@ -546,7 +793,7 @@ function renderZonesTab(body) {
     if (!events) continue;
     const [title, desc] = ZONE_INFO[zone] || [zone, ''];
     html += `<div class="zone-card" data-zone="${zone}">
-      <div class="zone-head"><b>${esc(title)}</b><span>${esc(desc)}</span></div>`;
+      <div class="zone-head"><b>${esc(title)}</b><span class="zone-desc">${esc(desc)}</span></div>`;
     for (const [event, value] of Object.entries(events)) {
       const specials = [];
       if (event === 'drag' || event === 'dragHorizontal') specials.push('scrub');
@@ -585,6 +832,7 @@ function renderZonesTab(body) {
       });
     });
   }
+  void zoneNames;
 }
 
 // ---- Option bar tab
@@ -592,16 +840,16 @@ function renderZonesTab(body) {
 function renderOptionBarTab(body) {
   const cfg = configData.config;
   let html = `<div class="sec"><h3 class="sec-title">Top strip options</h3>
-    <p class="sec-note">These buttons sit in the top strip of the pad while Alt is held. Use the arrows to change the order.</p>`;
+    <p class="sec-note">These buttons sit in the top strip of the pad while the layer is open. Use the arrows to change the order.</p>`;
   if (!cfg.optionBar.length) html += '<p class="hint">No options yet. Add one below.</p>';
   cfg.optionBar.forEach((item, i) => {
     html += `<div class="item" data-idx="${i}">
       <div class="item-top">
         <input type="text" class="grow" data-role="label" value="${esc(item.label)}" placeholder="Label" aria-label="Label">
-        <input type="text" style="width:74px" data-role="icon" value="${esc(item.icon)}" placeholder="Icon" aria-label="Icon code">
-        <button class="icon-btn" data-role="up" title="Move up"${i === 0 ? ' disabled' : ''}>↑</button>
-        <button class="icon-btn" data-role="down" title="Move down"${i === cfg.optionBar.length - 1 ? ' disabled' : ''}>↓</button>
-        <button class="icon-btn danger" data-role="remove" title="Remove">✕</button>
+        <input type="text" class="icon-input" data-role="icon" value="${esc(item.icon)}" placeholder="Icon" aria-label="Icon code">
+        <button class="icon-btn" data-role="up" title="Move up" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${icon('up')}</button>
+        <button class="icon-btn" data-role="down" title="Move down" aria-label="Move down"${i === cfg.optionBar.length - 1 ? ' disabled' : ''}>${icon('down')}</button>
+        <button class="icon-btn danger" data-role="remove" title="Remove" aria-label="Remove">${icon('close')}</button>
       </div>
       <div class="row">
         <label>Action</label>
@@ -687,13 +935,13 @@ function renderShapesTab(body) {
   const cfg = configData.config;
   const templates = configData.templates || [];
   let html = `<div class="sec"><h3 class="sec-title">Draw a shape, bind an action</h3>
-    <p class="sec-note">While Alt is held, draw the shape in the middle of the pad. A quick stroke that matches a bound shape runs its action.</p>
+    <p class="sec-note">While the layer is open, draw the shape in the middle of the pad. A quick stroke that matches a saved shape runs its action.</p>
     <div class="recorder-wrap">
       <svg class="recorder" id="recorder" viewBox="0 0 300 180" preserveAspectRatio="none" aria-label="Draw a shape to record">
         <polyline id="recLine" points=""></polyline>
       </svg>
-      <div class="btn-row" style="margin-bottom:8px">
-        <input type="text" id="recName" placeholder="Shape name (for example: star)" style="flex:1; min-width:130px">
+      <div class="rec-row">
+        <input type="text" id="recName" placeholder="Shape name" aria-label="Shape name">
         <button class="btn" id="recClear" type="button">Clear</button>
       </div>
       <div class="row">
@@ -705,13 +953,13 @@ function renderShapesTab(body) {
         <input type="text" id="recParam" placeholder="">
       </div>
       <div class="rec-result" id="recResult">Draw a shape above, then save it with an action.</div>
-      <div class="btn-row" style="margin-top:8px">
+      <div class="btn-row row-gap">
         <button class="btn primary" id="recSave" type="button" disabled>Save as new shape</button>
-        <span class="hint">Or add a built-in shape:</span>
+        <span class="hint">Or add a built-in shape</span>
       </div>
-      <div class="tpl-chips">${templates.map((t) => `<button class="chip" type="button" data-tpl="${t}">+ ${t}</button>`).join('')}</div>
+      <div class="tpl-chips">${templates.map((t) => `<button class="chip" type="button" data-tpl="${t}">+ ${esc(TEMPLATE_LABELS[t] || t)}</button>`).join('')}</div>
     </div>
-    <h3 class="sec-title">Saved shapes (${cfg.shapes.length})</h3>`;
+    <h3 class="sec-title sub-title">Saved shapes <span class="count">${cfg.shapes.length}</span></h3>`;
 
   if (!cfg.shapes.length) html += '<p class="hint">No shapes yet. Record one above.</p>';
 
@@ -723,13 +971,13 @@ function renderShapesTab(body) {
         <div>
           <div class="item-top">
             <input type="text" class="grow" data-role="name" value="${esc(shape.name)}" aria-label="Shape name">
-            <button class="icon-btn danger" data-role="remove" title="Delete shape">✕</button>
+            <button class="icon-btn danger" data-role="remove" title="Delete shape" aria-label="Delete shape">${icon('close')}</button>
           </div>
-          <div class="row" style="margin-top:0">
+          <div class="row">
             <label>Action</label>
             ${actionSelect(shape.action)}
           </div>
-          <label class="check" style="margin-top:7px">
+          <label class="check">
             <input type="checkbox" data-role="enabled"${shape.enabled ? ' checked' : ''}> Enabled
           </label>
         </div>
@@ -851,13 +1099,13 @@ function renderShapesTab(body) {
     try {
       const res = await api('/api/shapes/recognise', { method: 'POST', body: JSON.stringify({ points: stroke }) });
       if (res.match) {
-        recResult.textContent = `Closest saved shape: ${res.match.name} (distance ${res.match.distance.toFixed(3)}). Give it a name and action, or save it as a new custom shape.`;
+        recResult.textContent = `Closest match: ${res.match.name}. Name it and choose an action, or save it as a new shape.`;
         recResult.className = 'rec-result ok';
         if (!recName.value.trim()) recName.value = `${res.match.name} custom`;
         recActionSel.value = res.match.action;
         syncRecParam();
       } else {
-        recResult.textContent = 'New custom shape. It matches no saved shape yet.';
+        recResult.textContent = 'New shape. It matches no saved shape yet.';
         recResult.className = 'rec-result err';
         if (!recName.value.trim()) recName.value = 'Custom shape';
       }
@@ -906,24 +1154,26 @@ function renderGeneralTab(body) {
   const s = cfg.sensitivity;
   body.innerHTML = `<div class="sec">
       <h3 class="sec-title">Sensitivity</h3>
-      <p class="sec-note">How far a drag must go. Volume and brightness are percent change for a full-height drag in the lane.</p>
-      <div class="row"><label for="sensVol">Volume per full height</label><input type="number" id="sensVol" min="10" max="400" step="5" value="${s.volumePerHeight}"></div>
-      <div class="row"><label for="sensBri">Brightness per full height</label><input type="number" id="sensBri" min="10" max="400" step="5" value="${s.brightnessPerHeight}"></div>
-      <div class="row"><label for="sensSeek">Timeline ms per full width</label><input type="number" id="sensSeek" min="5000" max="600000" step="5000" value="${s.seekPerWidthMs}"></div>
+      <p class="sec-note">How far a drag must go. Volume and brightness are the percent change for a full-height drag in the lane.</p>
+      <div class="row"><label for="sensVol">Volume per drag (%)</label><input type="number" id="sensVol" min="10" max="400" step="5" value="${s.volumePerHeight}"></div>
+      <div class="row"><label for="sensBri">Brightness per drag (%)</label><input type="number" id="sensBri" min="10" max="400" step="5" value="${s.brightnessPerHeight}"></div>
+      <div class="row"><label for="sensSeek">Seek per drag (ms)</label><input type="number" id="sensSeek" min="5000" max="600000" step="5000" value="${s.seekPerWidthMs}"></div>
       <div class="row"><label for="sensTap">Tap max movement (px)</label><input type="number" id="sensTap" min="4" max="48" step="1" value="${s.tapMaxPx}"></div>
     </div>
     <div class="sec">
       <h3 class="sec-title">Config file</h3>
-      <p class="sec-note">All mappings (zones, option bar, shapes) live in one JSON file.</p>
-      <div class="mono">${esc(configData.configPath || '')}</div>
-      <div class="mono">revision ${esc(configData.configRev)}</div>
-      <div class="btn-row" style="margin-top:10px">
+      <p class="sec-note">Zones, layout, option bar and shapes live in one JSON file.</p>
+      <div class="config-list">
+        <div class="mono">${esc(configData.configPath || '')}</div>
+        <div class="mono">Revision ${esc(configData.configRev)}</div>
+      </div>
+      <div class="btn-row">
         <button class="btn" id="cfgExport" type="button">Export JSON</button>
-        <label class="btn" for="cfgImport" style="display:inline-flex; align-items:center; cursor:pointer">Import JSON</label>
+        <label class="btn file-btn" for="cfgImport">Import JSON</label>
         <input type="file" id="cfgImport" accept="application/json,.json" hidden>
         <button class="btn" id="cfgReset" type="button">Reset to defaults</button>
       </div>
-      <p class="hint" style="margin-top:8px">Import validates the file and writes it to the config file. Reset restores the defaults from the project config.</p>
+      <p class="hint">Import checks the file before it is saved. Reset restores the defaults from the project config.</p>
     </div>`;
 
   const bindNumber = (id, key, min, max, integer = false) => {
@@ -962,6 +1212,7 @@ function renderGeneralTab(body) {
       const resp = await api('/api/config', { method: 'PUT', body: JSON.stringify(parsed) });
       configData.config = resp.config;
       configData.configRev = resp.configRev;
+      syncLayout();
       renderOptbar();
       renderTabs();
       renderPanel();
@@ -979,6 +1230,7 @@ function renderGeneralTab(body) {
       const resp = await api('/api/reset', { method: 'POST', body: '{}' });
       configData.config = resp.config;
       configData.configRev = resp.configRev;
+      syncLayout();
       renderOptbar();
       renderTabs();
       renderPanel();
@@ -1012,9 +1264,11 @@ function bindTaskbar() {
 
 async function boot() {
   layout();
-  buildZones();
+  zoneLayout = normaliseLayout(null);
+  applyLayout();
   bindKeys();
   bindPad();
+  bindLayoutEditor();
   bindTaskbar();
   updateClock();
   window.addEventListener('resize', () => { if (state) applyState(state); });
@@ -1031,7 +1285,9 @@ async function boot() {
   window.__trackpad = {
     getState: () => state,
     getConfig: () => configData,
+    getLayout: () => zoneLayout,
     setTab: (tab) => { activeTab = tab; renderTabs(); renderPanel(); },
+    setLayoutEditing,
     setAlt,
     poll,
   };
